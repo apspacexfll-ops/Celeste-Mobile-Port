@@ -40,7 +40,7 @@ final class GameController: UIViewController, UIDocumentPickerDelegate, WKNaviga
         else { status.text = "Select Content/Graphics/Atlases/Gameplay0.data from your own Celeste installation. The encrypted game data is included in this app." }
     }
     @objc private func selectAtlas() {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: false)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item, .data, .content], asCopy: true)
         picker.delegate = self; picker.allowsMultipleSelection = false
         present(picker, animated: true)
     }
