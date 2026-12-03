@@ -7,8 +7,8 @@ on:
         description: "Repo whose latest release holds the public (encrypted) APK"
         default: "Unlim8ted-Studios/Celeste-Mobile-Port"
       apk_tag:
-        description: "Release tag to take the APK from (blank = latest)"
-        default: ""
+        description: "Release tag holding the APK (blank = newest Android* release that has one)"
+        default: "AndroidV6"
 
 jobs:
   build:
@@ -30,12 +30,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "$RUNNER_TEMP/apk"
+          REPO="${{ inputs.apk_repo }}"
           TAG="${{ inputs.apk_tag }}"
-          gh release download $TAG -R "${{ inputs.apk_repo }}" \
-            --pattern '*.apk' --dir "$RUNNER_TEMP/apk"
+          if [ -n "$TAG" ]; then
+            TAGS="$TAG"
+          else
+            TAGS="$(gh release list -R "$REPO" --limit 50 --json tagName -q '.[].tagName' | grep '^Android' || true)"
+          fi
+          for t in $TAGS; do
+            echo "Trying release $t"
+            if gh release download "$t" -R "$REPO" --pattern '*.apk' --dir "$RUNNER_TEMP/apk"; then
+              break
+            fi
+          done
           ls -la "$RUNNER_TEMP/apk"
-          # pick the first APK found
           APK="$(ls "$RUNNER_TEMP"/apk/*.apk | head -n1)"
+          echo "Using $APK"
           echo "APK=$APK" >> "$GITHUB_ENV"
 
       - name: Stage assets from APK
