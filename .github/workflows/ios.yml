@@ -1,0 +1,81 @@
+name: Build iOS (unsigned IPA)
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_repo:
+        description: "Repo whose latest release holds the public (encrypted) APK"
+        default: "Unlim8ted-Studios/Celeste-Mobile-Port"
+      apk_tag:
+        description: "Release tag to take the APK from (blank = latest)"
+        default: ""
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Download public APK (encrypted game assets)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/apk"
+          TAG="${{ inputs.apk_tag }}"
+          gh release download $TAG -R "${{ inputs.apk_repo }}" \
+            --pattern '*.apk' --dir "$RUNNER_TEMP/apk"
+          ls -la "$RUNNER_TEMP/apk"
+          # pick the first APK found
+          APK="$(ls "$RUNNER_TEMP"/apk/*.apk | head -n1)"
+          echo "APK=$APK" >> "$GITHUB_ENV"
+
+      - name: Stage assets from APK
+        working-directory: IOSWrapper
+        run: python3 stage-assets.py --apk "$APK"
+
+      - name: Generate Xcode project
+        working-directory: IOSWrapper
+        run: xcodegen generate
+
+      - name: Build for device (no code signing)
+        working-directory: IOSWrapper
+        run: |
+          set -o pipefail
+          xcodebuild -project Celeste.xcodeproj -scheme Celeste \
+            -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log | tail -n 80
+
+      - name: Package unsigned IPA
+        working-directory: IOSWrapper
+        run: |
+          APP="build/Build/Products/Release-iphoneos/Celeste.app"
+          test -d "$APP"
+          rm -rf ipa && mkdir -p ipa/Payload
+          cp -R "$APP" ipa/Payload/
+          (cd ipa && zip -qry ../Celeste-unsigned.ipa Payload)
+          ls -lh Celeste-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Celeste-unsigned-ipa
+          path: IOSWrapper/Celeste-unsigned.ipa
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-log
+          path: IOSWrapper/build.log
+          if-no-files-found: ignore
